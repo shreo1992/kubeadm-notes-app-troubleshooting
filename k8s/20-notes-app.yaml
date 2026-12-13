@@ -1,0 +1,57 @@
+# notes-app: 3 replicas of the Flask API.
+# The image is built locally and imported into containerd on node01 (no registry),
+# so all replicas are pinned to that node.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notes-app
+  namespace: notes-lab
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: notes-app
+  template:
+    metadata:
+      labels:
+        app: notes-app
+    spec:
+      # All three replicas use the one worker that has the local image.
+      nodeSelector:
+        kubernetes.io/hostname: node01
+      containers:
+        - name: notes-app
+          image: docker.io/library/notes-app:v1
+          # The image only exists locally, so never try a registry.
+          # A wrong import fails fast with ErrImageNeverPull instead of a misleading pull error.
+          imagePullPolicy: Never
+          ports:
+            - name: http
+              containerPort: 5000
+          env:
+            - name: REDIS_URL
+              value: redis://redis:6379
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notes-app
+  namespace: notes-lab
+spec:
+  type: NodePort
+  selector:
+    app: notes-app
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
